@@ -17,7 +17,7 @@ import {
 import { useApi, useMutation } from "../hooks/useApi";
 import { normalizeSeverity } from "../lib/domain";
 import { hostedDemo } from "../lib/hostedDemo";
-import { formatDateTime, formatRelative, shortId } from "../lib/format";
+import { formatDateTime, formatRelative, shortId, titleCase } from "../lib/format";
 import type { LocalAnalysis } from "../types/api";
 import { scannerName } from "../lib/scanners";
 
@@ -109,6 +109,7 @@ function LocalAnalysisPanel({ organizationId, navigate }: {
   const [result, setResult] = useState<LocalAnalysis | null>(null);
   const [showGemmaSetup, setShowGemmaSetup] = useState(false);
   const report = useApi((signal) => insights.fleetReport(organizationId, signal), [organizationId]);
+  const selectedEndpoint = report.data?.endpoints.find((endpoint) => endpoint.endpoint_id === scopeKey);
   const analyze = useMutation((options: Parameters<typeof insights.analyze>[1]) =>
     insights.analyze(organizationId, options, true),
   );
@@ -165,14 +166,15 @@ function LocalAnalysisPanel({ organizationId, navigate }: {
           <div className="analysis-controls">
             <Field label="Evidence scope">
               <select
+                aria-describedby={selectedEndpoint ? "analyst-endpoint-id" : undefined}
                 value={scopeKey}
                 onChange={(event) => handleScopeChange(event.target.value)}
                 disabled={analyze.busy}
               >
                 <option value="">Consolidated fleet evidence</option>
                 {data.endpoints.map((endpoint) => (
-                  <option key={endpoint.endpoint_id} value={endpoint.endpoint_id}>
-                    {endpoint.hostname} · {endpoint.scan_status}
+                  <option key={endpoint.endpoint_id} value={endpoint.endpoint_id} title={endpoint.endpoint_id}>
+                    {endpoint.hostname || "Unnamed endpoint"} · {shortId(endpoint.endpoint_id)} · {titleCase(endpoint.scan_status)}
                   </option>
                 ))}
                 {!hostedDemo && <option value="__demo__">Bundled synthetic Windows demo</option>}
@@ -203,6 +205,11 @@ function LocalAnalysisPanel({ organizationId, navigate }: {
           </div>
         )}
       </AsyncSection>
+      {selectedEndpoint && (
+        <p className="endpoint-id-hint panel-note" id="analyst-endpoint-id">
+          Endpoint ID <code className="mono">{selectedEndpoint.endpoint_id}</code>
+        </p>
+      )}
       {analyze.error && <ErrorState error={analyze.error} />}
       {showGemmaSetup && (
         <div className="analysis-result" role="status">

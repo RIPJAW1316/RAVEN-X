@@ -238,7 +238,7 @@ function AssessmentRow({
         <strong className="mono">{shortId(assessment.assessment_id)}</strong>
         {assessment.schedule_id && <small>via schedule</small>}
       </td>
-      <td className="mono">{shortId(assessment.endpoint_id)}</td>
+      <td className="mono" title={assessment.endpoint_id}>{shortId(assessment.endpoint_id)}</td>
       <td>
         <span className="chip-row tight">
           {assessment.scanner_ids.slice(0, 3).map((id) => (
@@ -297,6 +297,7 @@ function Composer({
   const selectable = (endpoints.data?.items ?? []).filter(
     (item) => item.lifecycle_status === "active",
   );
+  const selectedEndpoint = selectable.find((item) => item.endpoint_id === endpointId);
 
   return (
     <Modal open={open} title="New assessment" onClose={onClose}>
@@ -317,16 +318,22 @@ function Composer({
               value={endpointId}
               onChange={(event) => setEndpointId(event.target.value)}
               aria-label="Target endpoint"
+              aria-describedby={selectedEndpoint ? "assessment-endpoint-id" : undefined}
             >
               <option value="">Select an endpoint…</option>
               {selectable.map((item) => (
-                <option key={item.endpoint_id} value={item.endpoint_id}>
-                  {item.hostname ? `${item.hostname} · ` : ""}{shortId(item.endpoint_id)}
+                <option key={item.endpoint_id} value={item.endpoint_id} title={item.endpoint_id}>
+                  {item.hostname || "Unnamed endpoint"} · {shortId(item.endpoint_id)}
                   {item.platform ? ` · ${item.platform}` : ""}
-                  {` · ${item.presence_state}`}
+                  {item.presence_state ? ` · ${item.presence_state}` : ""}
                 </option>
               ))}
             </select>
+            {selectedEndpoint && (
+              <small className="endpoint-id-hint field-hint" id="assessment-endpoint-id">
+                Endpoint ID <code className="mono">{selectedEndpoint.endpoint_id}</code>
+              </small>
+            )}
           </Field>
 
           <ScannerPicker selected={scanners} onChange={setScanners} />
@@ -495,6 +502,7 @@ function AssessmentDetailView({
                       />,
                     ],
                     ["Requested", formatDateTime(assessment.requested_at)],
+                    ["Endpoint ID", <code className="mono">{assessment.endpoint_id}</code>],
                     [
                       "Duration",
                       detail.data

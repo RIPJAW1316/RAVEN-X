@@ -6,6 +6,10 @@ import type { Assessment, AssessmentDetail, AssessmentState, AuditPage, FleetEvi
 const fixtureResponses = process.env.RAVENX_BROWSER_LAYER === "ui-fixtures";
 const organizationId = "synthetic-organization";
 const timestamp = "2026-10-10T10:00:00Z";
+const sameNameEndpoints = [
+  { endpoint_id: "11111111-0000-4000-8000-000000001111", hostname: "Lab VM" },
+  { endpoint_id: "22222222-0000-4000-8000-000000002222", hostname: "Lab VM" },
+];
 
 // BROWSER UI WITH FIXTURE RESPONSES: no real authentication or backend custody claim.
 // This auto fixture is test-only and intercepts every API request before it can
@@ -352,6 +356,9 @@ test("AI Analyst uses Gemini in live and demo scopes and clears stale output", a
   test.skip(!fixtureResponses, "Presentation fixture");
   const portal = new AssessmentOutcomePortal(page);
   await portal.signIn();
+  await page.route("**/reports/fleet", (route) => route.fulfill({ json: {
+    endpoints: sameNameEndpoints.map((endpoint) => ({ ...endpoint, scan_status: "partial" })),
+  } }));
   await page.getByRole("link", { name: "AI Analyst", exact: true }).click();
 
   let capturedRequests: any[] = [];
@@ -440,6 +447,15 @@ test("AI Analyst uses Gemini in live and demo scopes and clears stale output", a
   await page.getByRole("button", { name: "Analyze evidence" }).click();
   await expect(resultContainer.getByText("Google Cloud", { exact: true })).toBeVisible();
   expect(capturedRequests[3]).toEqual({ model: "gemini" });
+
+  const scope = page.getByLabel("Evidence scope");
+  await expect(scope.getByRole("option", { name: "Lab VM · 11111111…1111 · Partial" })).toBeAttached();
+  await scope.selectOption({ label: "Lab VM · 22222222…2222 · Partial" });
+  await expect(scope).toHaveAccessibleDescription(`Endpoint ID ${sameNameEndpoints[1].endpoint_id}`);
+  await expect(page.getByText(sameNameEndpoints[1].endpoint_id, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Analyze evidence" }).click();
+  await expect(resultContainer.getByText("Google Cloud", { exact: true })).toBeVisible();
+  expect(capturedRequests[4]).toEqual({ model: "gemini", endpoint_id: sameNameEndpoints[1].endpoint_id });
 });
 
 test("Enrollment renews eligible expired tokens and keeps their ID", async ({ page }) => {
@@ -513,8 +529,10 @@ test("assessment picker dispatches only the checks selected inside scanner domai
   test.skip(!fixtureResponses, "Presentation fixture");
   await new AssessmentOutcomePortal(page).signIn();
   await page.route("**/fleet/endpoints?**", route => route.fulfill({ json: {
-    items: [{ endpoint_id: "fixture-machine", hostname: "Lab VM", platform: "Windows", lifecycle_status: "active" }],
-    total: 1,
+    items: sameNameEndpoints.map((endpoint) => ({
+      ...endpoint, platform: "Windows", lifecycle_status: "active", presence_state: "online",
+    })),
+    total: sameNameEndpoints.length,
   } }));
   const payloads: unknown[] = [];
   await page.route("**/assessments", route => {
@@ -530,7 +548,11 @@ test("assessment picker dispatches only the checks selected inside scanner domai
   await page.getByRole("link", { name: "Assessments", exact: true }).click();
   await page.getByRole("button", { name: "New assessment", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New assessment" });
-  await dialog.getByLabel("Target endpoint").selectOption("fixture-machine");
+  const target = dialog.getByLabel("Target endpoint");
+  await expect(target.getByRole("option", { name: "Lab VM · 11111111…1111 · Windows · online" })).toBeAttached();
+  await target.selectOption({ label: "Lab VM · 22222222…2222 · Windows · online" });
+  await expect(target).toHaveAccessibleDescription(`Endpoint ID ${sameNameEndpoints[1].endpoint_id}`);
+  await expect(dialog.getByText(sameNameEndpoints[1].endpoint_id, { exact: true })).toBeVisible();
   await expect(dialog.getByText("24 of 39 selected")).toBeVisible();
   await dialog.getByRole("button", { name: "Full Windows scan" }).click();
   await expect(dialog.getByText("39 of 39 selected")).toBeVisible();
@@ -546,7 +568,7 @@ test("assessment picker dispatches only the checks selected inside scanner domai
   await expect(dialog.getByText("2 of 39 selected")).toBeVisible();
   await dialog.getByRole("button", { name: "Dispatch assessment" }).click();
   await expect(dialog.getByText("Fixture dispatch captured")).toBeVisible();
-  expect(payloads).toEqual([{ endpoint_id: "fixture-machine",
+  expect(payloads).toEqual([{ endpoint_id: sameNameEndpoints[1].endpoint_id,
     scanner_ids: ["windows.smb-client-signing", "windows.security-event-log"] }]);
 });
 
