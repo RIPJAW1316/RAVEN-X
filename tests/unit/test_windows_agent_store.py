@@ -181,9 +181,10 @@ def test_prepare_persists_a_protected_successor_before_any_request_and_never_ove
 
 
 def test_promotion_is_atomic_preserves_bindings_and_accepts_duplicate_acknowledgements(tmp_path):
+    now = datetime.now(timezone.utc)
     store, record = _enrolled(tmp_path)
-    pending = store.prepare_renewal(now=NOW)
-    expires = NOW + timedelta(days=30)
+    pending = store.prepare_renewal(now=now)
+    expires = now + timedelta(days=30)
 
     promoted = store.promote_renewal(pending, credential_expires_at=expires)
     assert promoted.credential_id == pending.successor_credential_id
