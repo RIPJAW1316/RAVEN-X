@@ -1,8 +1,8 @@
-"""Build official v1.0.0 release artifacts for RAVEN-X.
+"""Build the official Windows release artifacts for RAVEN-X.
 
 Generates two standalone release packages:
-1. dist/RAVEN-X-Admin-Portal-v1.0.0.zip (+ .sha256)
-2. dist/RAVEN-X-Endpoint-v1.0.0.zip (+ .sha256)
+1. RAVEN-X-Admin-Portal-v<VERSION>.zip (+ .sha256)
+2. RAVEN-X-Endpoint-v<VERSION>.zip (+ .sha256)
 """
 
 from __future__ import annotations

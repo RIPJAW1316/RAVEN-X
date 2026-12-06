@@ -376,6 +376,9 @@ function ScannerCollectionBadge({ result }: { result: ScannerResultSummary }) {
   if (result.status === "failed" && result.error === "READ_FAILED") {
     return <Badge tone="critical">READ_FAILED · Collection failed</Badge>;
   }
+  if (result.status === "failed" && result.error === "COLLECTION_TIMEOUT") {
+    return <Badge tone="critical">Collection timed out</Badge>;
+  }
   if (result.status === "success" && result.error === null) {
     return result.finding_count > 0
       ? <Badge tone="warn">Security finding detected</Badge>

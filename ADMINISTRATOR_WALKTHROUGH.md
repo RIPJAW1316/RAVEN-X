@@ -1,4 +1,4 @@
-# RAVEN-X 1.0.0 administrator walkthrough
+# RAVEN-X 1.0.1 administrator walkthrough
 
 ## Install and start the portal
 
@@ -9,12 +9,12 @@ For a graphical installation, verify the published SHA-256 of **RAVEN-X-Omen-Set
 To install the ZIP manually, run the following from the download directory in **Administrator Windows PowerShell**:
 
 ```powershell
-$zip = Get-Item -LiteralPath '.\RAVEN-X-Admin-Portal-v1.0.0.zip'
+$zip = Get-Item -LiteralPath '.\RAVEN-X-Admin-Portal-v1.0.1.zip'
 $expected = (Get-Content -LiteralPath ($zip.FullName + '.sha256') -Raw).Trim().Split(' ')[0]
 if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ine $expected) {
     throw 'The administrator ZIP digest does not match.'
 }
-$portal = Join-Path $env:ProgramFiles 'RAVEN-X-1.0.0'
+$portal = Join-Path $env:ProgramFiles 'RAVEN-X-1.0.1'
 if (Test-Path -LiteralPath $portal) { throw 'Choose a new protected release directory.' }
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portal
 & "$env:WINDIR\System32\icacls.exe" $portal /setowner '*S-1-5-32-544' /T
@@ -63,7 +63,7 @@ Stop the portal before changing release directories. Preserve the protected prof
 For an encrypted, same-machine snapshot, run the bundled backup script from elevated PowerShell. Supply the exact profile directory and a new destination under a protected backup parent:
 
 ```powershell
-$portal = Join-Path $env:ProgramFiles 'RAVEN-X-1.0.0'
+$portal = Join-Path $env:ProgramFiles 'RAVEN-X-1.0.1'
 $profile = Join-Path $env:ProgramData 'RAVEN-X\home-pilot'
 $backup = Join-Path $env:ProgramData 'RAVEN-X\home-backup-20261120'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$portal\scripts\backup-server-ws03.ps1" `

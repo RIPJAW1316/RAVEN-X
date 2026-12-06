@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 import hashlib
 import socket
 import ssl
@@ -47,7 +48,7 @@ def _certificates(directory, *, expired=False):
 
 
 @contextmanager
-def _server(cert_path, key_path):
+def _server(cert_path, key_path, *, status=200, clock_offset=timedelta()):
     listener = socket.socket()
     listener.bind(("0.0.0.0", 0))
     listener.listen(8)
@@ -61,8 +62,13 @@ def _server(cert_path, key_path):
             connection, _ = listener.accept()
             with connection:
                 try:
-                    with context.wrap_socket(connection, server_side=True):
-                        pass
+                    with context.wrap_socket(connection, server_side=True) as peer:
+                        with peer.makefile("rb") as request:
+                            assert request.readline().startswith(b"GET /ready ")
+                            while request.readline() not in (b"\r\n", b""):
+                                pass
+                        date = format_datetime(datetime.now(timezone.utc) + clock_offset, usegmt=True)
+                        peer.sendall(f"HTTP/1.1 {status} Status\r\nDate: {date}\r\nContent-Length: 0\r\n\r\n".encode("ascii"))
                 except (OSError, ssl.SSLError):
                     pass
         except OSError:
@@ -86,6 +92,18 @@ def test_valid_public_ca_and_matching_ip(tmp_path):
     ca, cert, key = _certificates(tmp_path / "valid")
     with _server(cert, key) as port:
         check_server_trust(f"https://127.0.0.1:{port}", ca, _hash(ca))
+
+
+@pytest.mark.parametrize(("status", "offset", "message"), [
+    (503, timedelta(), "Omen is not ready"),
+    (200, timedelta(minutes=20), "clocks differ"),
+    (200, timedelta(minutes=-20), "clocks differ"),
+])
+def test_setup_reports_readiness_or_clock_failure_before_enrolling(tmp_path, status, offset, message):
+    ca, cert, key = _certificates(tmp_path / "readiness")
+    with _server(cert, key, status=status, clock_offset=offset) as port:
+        with pytest.raises(AgentTrustError, match=message):
+            check_server_trust(f"https://127.0.0.1:{port}", ca, _hash(ca))
 
 
 def test_wrong_fingerprint_is_rejected_before_network(tmp_path):

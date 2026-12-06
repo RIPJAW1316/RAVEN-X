@@ -24,7 +24,7 @@ from .windows_scanners import windows_read_only_scanners
 from .windows_store import AgentStateError, WindowsAgentStateStore
 
 
-AGENT_VERSION = "1.0.0-rc11"
+AGENT_VERSION = "1.0.1"
 DEFAULT_RENEWAL_THRESHOLD_SECONDS = 7 * 24 * 3600.0
 
 
@@ -123,13 +123,12 @@ class WindowsAgentHost:
         self._next_heartbeat = 0.0
 
     def tick(self) -> str:
-        """One bounded pass: advance renewal, drain durable results, report presence, and poll work."""
+        """One bounded pass: advance renewal, report presence, drain results, and poll work."""
         if self.renewal is not None:
             self.renewal.advance()
         self._check_expiry()
         if not self._agent_started:
             self._start_agent()
-        self.sender.flush()
         if not self._startup_sent:
             self.agent.emit_startup_messages(now=self._now())
             self._startup_sent = True
@@ -137,6 +136,7 @@ class WindowsAgentHost:
         elif self._clock() >= self._next_heartbeat:
             self.sender.send(self.agent.heartbeat(now=self._now()))
             self._next_heartbeat = self._clock() + self.intervals.heartbeat_seconds
+        self.sender.flush()
         try:
             work = self.transport.poll_work()
         except HttpTransportError as error:

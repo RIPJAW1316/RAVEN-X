@@ -1,5 +1,5 @@
 #ifndef ReleaseVersion
-  #define ReleaseVersion "1.0.0"
+  #define ReleaseVersion "1.0.1"
 #endif
 #ifndef StageRoot
   #define StageRoot "..\dist\release\RAVEN-X-Agent-" + ReleaseVersion
@@ -119,14 +119,25 @@ begin
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ConnectionError: String;
 begin
   Result := True;
   if CurPageID = TrustPage.ID then begin
-    if not SafeOriginCharacters(TrustPage.Values[0]) or
-       not IsUuid(TrustPage.Values[1]) or
-       not IsHex64(TrustPage.Values[2]) then begin
-      MsgBox('Enter a plain HTTPS origin, enrollment UUID and independent 64-character CA fingerprint.', mbError, MB_OK);
+    TrustPage.Values[0] := Trim(TrustPage.Values[0]);
+    TrustPage.Values[1] := Trim(TrustPage.Values[1]);
+    TrustPage.Values[2] := Trim(TrustPage.Values[2]);
+    ConnectionError := '';
+    if not SafeOriginCharacters(TrustPage.Values[0]) then
+      ConnectionError := 'Enter the full HTTPS URL shown under Client connection on Omen, including the port.'
+    else if not IsUuid(TrustPage.Values[1]) then
+      ConnectionError := 'Enter the Enrollment ID from Omen Enrollment. It is a UUID with hyphens.'
+    else if not IsHex64(TrustPage.Values[2]) then
+      ConnectionError := 'Enter the 64 hexadecimal characters shown as Public CA SHA-256 on Omen. Paste the bootstrap token on the later page.';
+    if ConnectionError <> '' then begin
+      MsgBox(ConnectionError, mbError, MB_OK);
       Result := False;
+      Exit;
     end;
   end;
   if CurPageID = CaPage.ID then begin

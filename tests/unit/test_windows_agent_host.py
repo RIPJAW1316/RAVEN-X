@@ -80,6 +80,25 @@ def test_host_reports_presence_and_waits_for_approval(tmp_path, monkeypatch):
     assert host.sender.flushed == 2
 
 
+def test_host_reports_presence_even_when_a_queued_result_cannot_be_sent(tmp_path, monkeypatch):
+    class BlockedResultSender(FakeDurableSender):
+        def flush(self):
+            raise HttpTransportError("timeout", "queued result could not be sent")
+
+    ca_cert = tmp_path / "ca.pem"
+    ca_cert.write_text("CA certificate")
+    store = FakeStore(tmp_path, ca_cert)
+    transport = FakeTransport()
+    monkeypatch.setattr(host_module, "DurableResultSender", BlockedResultSender)
+    host = WindowsAgentHost(store=store, server_url="https://control.example", ca_cert=ca_cert,
+                            transport=transport)
+
+    with pytest.raises(HttpTransportError, match="queued result"):
+        host.tick()
+
+    assert transport.sent[0].message_type is AgentMessageType.HEARTBEAT
+
+
 def test_host_rejects_server_or_ca_swap_and_expired_credential(tmp_path, monkeypatch):
     ca_cert = tmp_path / "ca.pem"
     ca_cert.write_text("trusted CA")

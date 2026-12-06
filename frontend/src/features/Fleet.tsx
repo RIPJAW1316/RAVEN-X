@@ -443,7 +443,7 @@ function EndpointDetailView({
                     ["Version", endpoint.platform.version ?? DASH],
                     ["Architecture", endpoint.platform.architecture ?? DASH],
                     ["Enrolled", formatDateTime(endpoint.created_at)],
-                    ["Last seen", formatRelative(endpoint.last_seen)],
+                    ["Last seen", formatRelative(presence.data?.last_seen_at ?? endpoint.last_seen)],
                   ]}
                 />
               </Panel>

@@ -59,6 +59,7 @@ def test_detail_service_roots_occurrence_in_assessment_and_redacts_evidence():
 @pytest.mark.parametrize("status,category,error,expected_status,label", [
     ("success", None, None, "success", None),
     ("failed", "READ_FAILED", "SECRET_CANARY", "failed", "READ_FAILED"),
+    ("failed", "COLLECTION_TIMEOUT", "SECRET_CANARY", "failed", "COLLECTION_TIMEOUT"),
     ("incompatible", "UNSUPPORTED", "SECRET_CANARY", "incompatible", "UNSUPPORTED"),
     ("incompatible", None, "SECRET_CANARY", "incompatible", "UNSUPPORTED"),
     ("skipped", None, "SECRET_CANARY", "skipped", "NOT_COLLECTED"),

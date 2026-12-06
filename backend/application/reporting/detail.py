@@ -183,8 +183,8 @@ def _collection_error_label(item, status):
         return "UNSUPPORTED"
     if status == "skipped":
         return "NOT_COLLECTED"
-    if status == "failed" and item.get("error_category") == "READ_FAILED":
-        return "READ_FAILED"
+    if status == "failed" and item.get("error_category") in ("READ_FAILED", "COLLECTION_TIMEOUT"):
+        return item["error_category"]
     if status == "success" and item.get("error") is None and item.get("error_category") is None:
         return None
     return "COLLECTION_FAILED"

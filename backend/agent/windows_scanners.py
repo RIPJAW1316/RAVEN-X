@@ -152,15 +152,17 @@ class WindowsReadOnlyScanner:
                 execution_evidence=_evidence(self.manifest, (), (), ExecutionCompleteness.UNKNOWN,
                                              "Windows collection unavailable"),
             )
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             # Do not return stderr, registry values, or an arbitrary exception
             # string to the control plane; those can contain local machine data.
+            timed_out = isinstance(error, subprocess.TimeoutExpired)
+            reason = "Windows collection timed out" if timed_out else "local read failed"
             return ScannerExecutionResult(
                 self.manifest.scanner_id, ScannerExecutionStatus.FAILED,
-                started, datetime.now(timezone.utc), error="local read failed",
-                scanner_version=self.manifest.version, error_category="READ_FAILED",
+                started, datetime.now(timezone.utc), error=reason,
+                scanner_version=self.manifest.version, error_category="COLLECTION_TIMEOUT" if timed_out else "READ_FAILED",
                 execution_evidence=_evidence(self.manifest, (), (), ExecutionCompleteness.UNKNOWN,
-                                             "local read failed"),
+                                             reason),
             )
 
     def _firewall(self):
@@ -299,8 +301,10 @@ class WindowsReadOnlyScanner:
         return findings, _evidence(self.manifest, rules, rules, ExecutionCompleteness.COMPLETE)
 
     def _powershell_json(self, scanner_id):
+        # Windows provider initialization can take tens of seconds on a cold VM.
+        timeout = 60 if scanner_id in ("windows.firewall", "windows.smb", "windows.bitlocker") else 15
         output = self._command(("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                                _SCRIPTS[scanner_id]), 15)
+                                _SCRIPTS[scanner_id]), timeout)
         return json.loads(output, object_pairs_hook=_unique_collection_object,
                           parse_constant=_invalid_json_constant)
 

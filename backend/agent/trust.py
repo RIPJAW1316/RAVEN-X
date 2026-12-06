@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import hmac
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 import re
 import ssl
@@ -60,7 +62,11 @@ def check_server_trust(server_url: str, ca_path: Path, expected_sha256: str,
         context.load_verify_locations(cadata=data.decode("ascii"))
         connection = HTTPSConnection(host, port, timeout=timeout, context=context)
         try:
-            connection.connect()
+            started = datetime.now(timezone.utc)
+            connection.request("GET", "/ready")
+            with connection.getresponse() as response:
+                status, date = response.status, response.getheader("Date")
+            ended = datetime.now(timezone.utc)
         finally:
             connection.close()
     except ssl.SSLCertVerificationError as error:
@@ -77,9 +83,22 @@ def check_server_trust(server_url: str, ca_path: Path, expected_sha256: str,
         raise AgentTrustError(
             "Could not connect to Omen. Check the HTTPS address and port (normally 8443) and confirm the server is running."
         ) from error
+    except HTTPException as error:
+        raise AgentTrustError("The HTTPS address did not return an Omen readiness response.") from error
     except (UnicodeError, ValueError, ssl.SSLError, OSError) as error:
         # Do not copy remote responses, addresses or certificate detail to logs.
         raise AgentTrustError("HTTPS server trust verification failed") from error
+    if status != 200:
+        raise AgentTrustError("Omen is not ready. Open the portal on Omen and check the server log.")
+    if date:
+        try:
+            server_time = parsedate_to_datetime(date)
+        except (ValueError, TypeError, OverflowError):
+            return
+        if server_time.tzinfo is not None:
+            local_time = started + (ended - started) / 2
+            if abs((server_time - local_time).total_seconds()) > 300:
+                raise AgentTrustError("The endpoint and Omen clocks differ by more than five minutes. Sync both clocks and retry.")
 
 
 def main(argv: list[str] | None = None) -> int:

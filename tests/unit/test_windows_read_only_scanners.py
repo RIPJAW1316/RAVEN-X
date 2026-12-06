@@ -228,13 +228,14 @@ def test_command_failures_are_sanitized_and_not_healthy(scanner_id, failure):
         if failure == "permission":
             raise PermissionError("sensitive-canary")
         if failure == "timeout":
-            raise TimeoutExpired(argv, 15, output="sensitive-canary")
+            raise TimeoutExpired(argv, kwargs["timeout"], output="sensitive-canary")
         return CompletedProcess(argv, 1 if failure == "exit" else 0,
                                 "État ACTIVÉ sensitive-canary", "sensitive-canary")
 
     result = _scanner(scanner_id, runner=run).execute(TARGET, CAPABILITIES)
     assert result.status is ScannerExecutionStatus.FAILED
-    assert result.error == "local read failed"
+    assert result.error == ("Windows collection timed out" if failure == "timeout" else "local read failed")
+    assert _wire(result)["error_category"] == ("COLLECTION_TIMEOUT" if failure == "timeout" else "READ_FAILED")
     assert "sensitive-canary" not in json.dumps(_wire(result))
 
 
@@ -280,7 +281,7 @@ def test_fixed_collection_scripts_only_invoke_read_and_serialization_operations(
         assert argv[:4] == ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command")
         assert set(re.findall(r"\b[A-Za-z]+-[A-Za-z]+\b", argv[-1])) <= allowed
         assert ">" not in argv[-1]
-        assert kwargs["shell"] is False and kwargs["timeout"] == 15
+        assert kwargs["shell"] is False and kwargs["timeout"] == 60
     bitlocker = next(argv[-1] for argv, _ in calls if "Get-BitLockerVolume" in argv[-1])
     assert "GetPathRoot([Environment]::SystemDirectory)" in bitlocker
     assert "-MountPoint $osVolume" in bitlocker
