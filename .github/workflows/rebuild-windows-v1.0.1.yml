@@ -1,0 +1,83 @@
+name: Rebuild RAVEN-X v1.0.1
+on:
+  push:
+    branches: [codex/rebuild-v1.0.1]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7fd642dcc3b03dbc928f350d098b9aff56d2f36f
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Recover the verified offline inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'ravenx-release'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          gh release download v1.0.0 --repo RIPJAW1316/RAVEN-X --pattern 'RAVEN-X-Admin-Portal-v1.0.0.zip' --dir $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = Join-Path $root 'RAVEN-X-Admin-Portal-v1.0.0.zip'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ine 'd5037f7d1c3aa54da68d1b4763d55470c8da640b000f2f3633e0f92accec4be2') {
+              throw 'The previous release asset differs from its published digest.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $root 'inputs')
+      - name: Build and verify the tagged release
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'ravenx-release'
+          $wheels = Join-Path $root 'inputs\wheels'
+          $agent = Join-Path $root 'agent-wheels'
+          $runtime = Join-Path $root 'inputs\runtime\python-3.13.17-amd64.zip'
+          $packages = Join-Path $root 'packages'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $npm = (Get-Command npm.cmd).Source
+          python -m pip install --no-index --only-binary=:all: --require-hashes --find-links $wheels -r requirements-server-lock.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          @'
+          from pathlib import Path
+          import os
+          import runpy
+          import shutil
+
+          builder = runpy.run_path("scripts/build-v1-release.py")
+          root = Path(os.environ["RUNNER_TEMP"]) / "ravenx-release"
+          agent = root / "agent-wheels"
+          agent.mkdir()
+          for name in builder["AGENT_WHEEL_NAMES"]:
+              shutil.copyfile(root / "inputs" / "wheels" / name, agent / name)
+          '@ | python -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -u scripts/build-v1-release.py --server-wheels $wheels --agent-wheels $agent --python-zip $runtime --iscc $iscc --csc $csc --npm $npm --output $packages
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -u scripts/verify-v1-release-candidate.py --artifact-dir $packages
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upload verified packages to the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $release = gh api 'repos/RIPJAW1316/RAVEN-X/releases/470833285' | ConvertFrom-Json
+          if ($LASTEXITCODE -or $release.tag_name -ne 'v1.0.1' -or -not $release.draft) {
+              throw 'The expected release draft is unavailable.'
+          }
+          $packages = Join-Path $env:RUNNER_TEMP 'ravenx-release\packages'
+          $files = @('RAVEN-X-Admin-Portal-v1.0.1.zip', 'RAVEN-X-Endpoint-v1.0.1.zip', 'RAVEN-X-Omen-Setup.exe')
+          $assets = foreach ($file in $files) {
+              Join-Path $packages $file
+              Join-Path $packages "$file.sha256"
+          }
+          gh release upload v1.0.1 @assets --repo RIPJAW1316/RAVEN-X --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
