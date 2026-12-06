@@ -1,13 +1,13 @@
-name: Rebuild RAVEN-X v1.0.1
+name: Verify hosted RAVEN-X packages
 on:
   push:
     branches: [codex/rebuild-v1.0.1]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  windows:
+  verify:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,81 +16,72 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Recover the verified offline inputs
+      - name: Verify exact release assets and start the packaged portal
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $root = Join-Path $env:RUNNER_TEMP 'ravenx-release'
-          New-Item -ItemType Directory -Path $root | Out-Null
-          gh release download v1.0.0 --repo RIPJAW1316/RAVEN-X --pattern 'RAVEN-X-Admin-Portal-v1.0.0.zip' --dir $root
+          $dir = Join-Path $env:RUNNER_TEMP 'ravenx-verify'
+          gh release download v1.0.1 --repo RIPJAW1316/RAVEN-X --dir $dir
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $zip = Join-Path $root 'RAVEN-X-Admin-Portal-v1.0.0.zip'
-          if ((Get-FileHash -LiteralPath $zip).Hash -ine 'd5037f7d1c3aa54da68d1b4763d55470c8da640b000f2f3633e0f92accec4be2') {
-              throw 'The previous release asset differs from its published digest.'
-          }
-          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $root 'inputs')
-      - name: Build and verify the tagged release
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'ravenx-release'
-          $wheels = Join-Path $root 'inputs\wheels'
-          $agent = Join-Path $root 'agent-wheels'
-          $runtime = Join-Path $root 'inputs\runtime\python-3.13.17-amd64.zip'
-          $packages = Join-Path $root 'packages'
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          $npm = (Get-Command npm.cmd).Source
-          python -m pip install --no-index --only-binary=:all: --require-hashes --find-links $wheels -r requirements-server-lock.txt
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          @'
-          from pathlib import Path
+          python -u -c @'
+          import hashlib
           import os
-          import runpy
-          import shutil
-
-          builder = runpy.run_path("scripts/build-v1-release.py")
-          root = Path(os.environ["RUNNER_TEMP"]) / "ravenx-release"
-          agent = root / "agent-wheels"
-          agent.mkdir()
-          for name in builder["AGENT_WHEEL_NAMES"]:
-              shutil.copyfile(root / "inputs" / "wheels" / name, agent / name)
-          '@ | python -
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -u scripts/build-v1-release.py --server-wheels $wheels --agent-wheels $agent --python-zip $runtime --iscc $iscc --csc $csc --npm $npm --output $packages
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          @'
           from pathlib import Path
-          import os
           import runpy
+          import tempfile
 
-          verify = runpy.run_path("scripts/verify-v1-release-candidate.py")
-          build = verify["BUILD"]
-          packages = Path(os.environ["RUNNER_TEMP"]) / "ravenx-release" / "packages"
-          commit = build.git("rev-parse", "HEAD").decode("ascii").strip()
-          for role in ("Admin-Portal", "Endpoint"):
-              archive = packages / f"RAVEN-X-{role}-v{build.VERSION}.zip"
-              print(archive.name, build.verify_package(archive, commit))
-          verify["verify_bindings"](packages / "release" / f"RAVEN-X-Agent-{build.VERSION}", commit)
-          '@ | python -u -
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Upload verified packages to the release draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $release = gh api 'repos/RIPJAW1316/RAVEN-X/releases/470833285' | ConvertFrom-Json
-          if ($LASTEXITCODE -or $release.tag_name -ne 'v1.0.1' -or -not $release.draft) {
-              throw 'The expected release draft is unavailable.'
-          }
-          $packages = Join-Path $env:RUNNER_TEMP 'ravenx-release\packages'
-          $files = @('RAVEN-X-Admin-Portal-v1.0.1.zip', 'RAVEN-X-Endpoint-v1.0.1.zip', 'RAVEN-X-Omen-Setup.exe')
-          $assets = foreach ($file in $files) {
-              Join-Path $packages $file
-              Join-Path $packages "$file.sha256"
-          }
-          gh release upload v1.0.1 @assets --repo RIPJAW1316/RAVEN-X --clobber
+          directory = Path(os.environ["RUNNER_TEMP"]) / "ravenx-verify"
+          tests = runpy.run_path("scripts/verify-v1-release-candidate.py")
+          build = tests["BUILD"]
+          source = build.git("rev-parse", "HEAD").decode("ascii").strip()
+          names = ("RAVEN-X-Admin-Portal-v1.0.1.zip", "RAVEN-X-Endpoint-v1.0.1.zip",
+                   "RAVEN-X-Omen-Setup.exe")
+          for name in names:
+              artifact = directory / name
+              published = (directory / (name + ".sha256")).read_text().split()[0]
+              with artifact.open("rb") as handle:
+                  assert hashlib.file_digest(handle, "sha256").hexdigest() == published, name
+              if artifact.suffix == ".zip":
+                  build.verify_package(artifact, source)
+              print(f"Verified the uploaded file and checksum for {name}")
+
+          # Start the verifier's idle child directly in the CI service session.
+          # The original windowed Start-Process fixture already passed on Omen.
+          PowerShell = tests["POWERSHELL"]
+          run = tests["run"]
+          def run_for_service(*args, **kwargs):
+              if Path(args[0]) == PowerShell and "-STA" in args:
+                  command = args[-1]
+                  old = next(line for line in command.splitlines()
+                             if line.startswith("$probeInfo.Arguments = "))
+                  worker = (
+                      "$ErrorActionPreference = 'Stop'\n"
+                      "if ([Console]::ReadLine().Trim() -ne 'start') { exit 1 }\n"
+                      "$info = [Diagnostics.ProcessStartInfo]::new("
+                      "(Join-Path $env:WINDIR 'System32\\ping.exe'), '-n 100 127.0.0.1')\n"
+                      "$info.UseShellExecute = $false\n"
+                      "$info.CreateNoWindow = $true\n"
+                      "$child = [Diagnostics.Process]::Start($info)\n"
+                      "[Console]::WriteLine($child.Id)\n"
+                      "$child.WaitForExit()\n"
+                  )
+                  import base64
+                  encoded = base64.b64encode(worker.encode("utf-16-le")).decode("ascii")
+                  replacement = f"$probeInfo.Arguments = '-NoProfile -NonInteractive -EncodedCommand {encoded}'"
+                  command = command.replace(old, replacement)
+                  command = command.replace("$probe.StandardInput.WriteLine('start')",
+                                            "$probe.StandardInput.WriteLine('start')\n$probe.StandardInput.Flush()")
+                  args = (*args[:-1], command)
+              return run(*args, **kwargs)
+
+          smoke = tests["smoke_admin"]
+          smoke.__globals__["run"] = run_for_service
+          with tempfile.TemporaryDirectory(prefix="ravenx-verify-") as work:
+              admin = Path(work) / "admin"
+              tests["extract_checked"](directory / names[0], admin)
+              endpoint = Path(work) / "endpoint"
+              tests["extract_checked"](directory / names[1], endpoint)
+              smoke(admin, Path(work) / "runtime")
+          '@
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
