@@ -62,7 +62,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -u scripts/build-v1-release.py --server-wheels $wheels --agent-wheels $agent --python-zip $runtime --iscc $iscc --csc $csc --npm $npm --output $packages
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -u scripts/verify-v1-release-candidate.py --artifact-dir $packages
+          @'
+          from pathlib import Path
+          import os
+          import runpy
+
+          verify = runpy.run_path("scripts/verify-v1-release-candidate.py")
+          build = verify["BUILD"]
+          packages = Path(os.environ["RUNNER_TEMP"]) / "ravenx-release" / "packages"
+          commit = build.git("rev-parse", "HEAD").decode("ascii").strip()
+          for role in ("Admin-Portal", "Endpoint"):
+              archive = packages / f"RAVEN-X-{role}-v{build.VERSION}.zip"
+              print(archive.name, build.verify_package(archive, commit))
+          verify["verify_bindings"](packages / "release" / f"RAVEN-X-Agent-{build.VERSION}", commit)
+          '@ | python -u -
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload verified packages to the release draft
         env:
