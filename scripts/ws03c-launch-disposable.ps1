@@ -17,9 +17,6 @@ if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ine $ExpectedPa
 }
 if (Test-Path -LiteralPath $result) { throw 'Result path already exists.' }
 $base=Join-Path $env:ProgramFiles 'RavenXRuntime\Python313\python.exe'
-if ((Get-AuthenticodeSignature -LiteralPath $base).Status -ne 'Valid') {
-    throw 'Protected Python runtime signature is invalid.'
-}
 $guid=[guid]::NewGuid().ToString('N')
 $root=Join-Path (Join-Path $env:ProgramData 'RAVEN-X') ('ws03c-disposable-'+$guid)
 $sourceLiteral=$package.Replace("'","''")
@@ -106,6 +103,9 @@ try {
 "@
 $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
 if ($Preview) { Write-Output $script; return }
+if ((Get-AuthenticodeSignature -LiteralPath $base).Status -ne 'Valid') {
+    throw 'Protected Python runtime signature is invalid.'
+}
 $powershell=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $process=Start-Process -FilePath $powershell -Verb RunAs -ArgumentList ('-NoProfile -NonInteractive -EncodedCommand '+$encoded) -Wait -PassThru -WindowStyle Hidden
 Write-Output ('elevated_exit='+$process.ExitCode)
