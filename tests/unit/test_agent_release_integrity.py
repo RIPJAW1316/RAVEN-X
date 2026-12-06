@@ -48,12 +48,13 @@ def test_complete_manifest_is_accepted(tmp_path):
     assert _verify(_stage(tmp_path)) == "ACCEPT"
 
 
-def test_v1_payload_requires_compiled_manifest_digest(tmp_path):
+@pytest.mark.parametrize("version", ["1.0.0", (ROOT / "VERSION").read_text(encoding="ascii").strip()])
+def test_v1_payload_requires_compiled_manifest_digest(tmp_path, version):
     stage = _stage(tmp_path)
     manifest_path = stage / "release-manifest.json"
     files = json.loads(manifest_path.read_bytes())["files"]
     manifest = {"format": 1, "package": "RAVEN-X Enterprise Endpoint Agent",
-                "version": "1.0.0", "source_commit": "a" * 40, "files": files}
+                "version": version, "source_commit": "a" * 40, "files": files}
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
 

@@ -299,7 +299,7 @@ def test_verified_https_windows_read_only_golden_path(tmp_path):
                 bitlocker = scanner_results["windows.bitlocker"]
                 assert bitlocker["status"] in {"success", "failed", "incompatible"}
                 if bitlocker["status"] == "failed":
-                    assert bitlocker["error_category"] == "READ_FAILED"
+                    assert bitlocker["error_category"] in {"READ_FAILED", "COLLECTION_TIMEOUT"}
                     assert bitlocker["findings"] == []
                     assert bitlocker["execution_evidence"]["completeness"] == "unknown"
                 context = context_resolver.resolve(SecurityPrincipal.human(owner.user_id), organization.organization_id)

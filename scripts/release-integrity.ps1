@@ -20,7 +20,7 @@ function Assert-ReleaseManifestFiles {
     if ($manifest.format -ne 1) { throw 'Release manifest format is unexpected.' }
     if ($ExpectedManifestSha256) {
         if ((Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash -ine $ExpectedManifestSha256 -or
-            $manifest.version -ne '1.0.0' -or
+            [string]$manifest.version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or
             $manifest.package -ne 'RAVEN-X Enterprise Endpoint Agent' -or
             [string]$manifest.source_commit -cnotmatch '\A[0-9a-f]{40}\z') {
             throw 'Release manifest differs from the compiled installer.'
